@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tap to Heal — AMR Game</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --accent: #3d9970;
+      --font-display: 'DM Serif Display', serif;
+      --font-mono: 'DM Mono', monospace;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      font-family: var(--font-mono);
+      background: #0d0d0d;
+      user-select: none;
+      -webkit-user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #game-wrap {
+      position: relative;
+      width: 1280px;
+      height: 720px;
+      overflow: hidden;
+      background: #eef5f0;
+      transition: background 2s ease;
+      transform-origin: center center;
+      flex-shrink: 0;
+    }
+    .screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 1.4s ease;
+      z-index: 10;
+    }
+    .screen.active { opacity: 1; pointer-events: all; }
+    #start-screen { gap: 1.5rem; text-align: center; padding: 2rem; }
+    #start-screen .eyebrow {
+      font-size: 0.7rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent);
+    }
+    #start-screen h1 {
+      font-family: var(--font-display); font-size: 5rem; color: #1c3326; line-height: 1;
+    }
+    #start-screen h1 em { font-style: italic; color: var(--accent); }
+    #start-screen p { max-width: 36ch; font-size: 0.9rem; line-height: 1.7; color: #476d56; }
+    #start-btn {
+      margin-top: 0.5rem; padding: 0.85rem 2.5rem;
+      background: #1c3326; color: #eef5f0; border: none; border-radius: 100px;
+      font-family: var(--font-mono); font-size: 0.9rem; letter-spacing: 0.08em;
+      cursor: pointer; transition: transform 0.15s, background 0.2s;
+    }
+    #start-btn:hover { transform: scale(1.05); background: var(--accent); }
+    .hero-blob {
+      width: 100px; height: 100px; background: #7ec8a0;
+      border-radius: 60% 40% 55% 45% / 50% 60% 40% 50%;
+      animation: morph 3s ease-in-out infinite; opacity: 0.85;
+    }
+    #phase-label {
+      position: absolute; top: 1.2rem; left: 50%; transform: translateX(-50%);
+      font-size: 0.65rem; letter-spacing: 0.18em; text-transform: uppercase;
+      color: #1c3326; opacity: 0.6; transition: color 1.5s; z-index: 20; pointer-events: none;
+    }
+    #click-counter {
+      position: absolute; top: 1.2rem; right: 1.5rem;
+      font-size: 0.7rem; letter-spacing: 0.1em; color: #1c3326;
+      opacity: 0.5; z-index: 20; pointer-events: none;
+    }
+    .bacterium {
+      position: absolute;
+      border-radius: 60% 40% 55% 45% / 50% 60% 40% 50%;
+      cursor: pointer;
+      transition: background 1.5s ease, box-shadow 1.5s ease;
+      animation: float linear infinite, morph 4s ease-in-out infinite;
+      will-change: transform, opacity;
+      z-index: 5;
+    }
+    @keyframes float {
+      0%   { transform: translateY(0)     scale(1);    }
+      50%  { transform: translateY(-14px) scale(1.03); }
+      100% { transform: translateY(0)     scale(1);    }
+    }
+    @keyframes morph {
+      0%,100% { border-radius: 60% 40% 55% 45% / 50% 60% 40% 50%; }
+      33%     { border-radius: 40% 60% 45% 55% / 60% 40% 60% 40%; }
+      66%     { border-radius: 55% 45% 40% 60% / 40% 55% 45% 60%; }
+    }
+
+    /* --- Kill burst: flash white, implode --- */
+    .bacterium.burst-kill {
+      animation: burstPop 0.45s cubic-bezier(0.22, 0.68, 0, 1.2) forwards !important;
+      pointer-events: none;
+    }
+    @keyframes burstPop {
+      0%   { transform: scale(1);    opacity: 1;   filter: brightness(1); }
+      25%  { transform: scale(1.6);  opacity: 1;   filter: brightness(4) saturate(0); }
+      60%  { transform: scale(0.15); opacity: 0.5; filter: brightness(1); }
+      100% { transform: scale(0);    opacity: 0; }
+    }
+
+    /* --- Phase 2 first-hit flash --- */
+    .bacterium.hit-flash {
+      animation: hitFlash 0.22s ease forwards, float linear infinite, morph 4s ease-in-out infinite !important;
+    }
+    @keyframes hitFlash {
+      0%   { filter: brightness(1);   transform: scale(1);    }
+      35%  { filter: brightness(3) saturate(0.2); transform: scale(1.18); }
+      100% { filter: brightness(1);   transform: scale(1);    }
+    }
+
+    /* --- Resistant shake (phase 3) --- */
+    .bacterium.shaking {
+      animation: shake 0.42s ease, morph 4s ease-in-out infinite !important;
+    }
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      20%     { transform: translateX(-8px) rotate(-4deg); }
+      40%     { transform: translateX(8px)  rotate(4deg);  }
+      60%     { transform: translateX(-6px) rotate(-3deg); }
+      80%     { transform: translateX(6px)  rotate(3deg);  }
+    }
+
+    /* --- Phase 4 multiply pop --- */
+    .bacterium.multiplying {
+      animation: popMultiply 0.25s ease !important;
+    }
+    @keyframes popMultiply {
+      0%   { transform: scale(1);   }
+      50%  { transform: scale(1.3); }
+      100% { transform: scale(1);   }
+    }
+
+    /* --- End: each bacterium shakes individually --- */
+    .bacterium.end-shake {
+      animation: endShake var(--shake-dur, 0.2s) ease-in-out infinite !important;
+      pointer-events: none;
+    }
+    @keyframes endShake {
+      0%   { transform: translate(0,    0)    rotate(0deg);  }
+      15%  { transform: translate(-9px,-5px)  rotate(-5deg); }
+      30%  { transform: translate(9px,  5px)  rotate(5deg);  }
+      45%  { transform: translate(-7px, 4px)  rotate(-4deg); }
+      60%  { transform: translate(8px, -6px)  rotate(4deg);  }
+      75%  { transform: translate(-6px, 4px)  rotate(-3deg); }
+      90%  { transform: translate(7px, -3px)  rotate(3deg);  }
+      100% { transform: translate(0,    0)    rotate(0deg);  }
+    }
+
+    /* --- Burst particles --- */
+    .particle {
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 50;
+      animation: particleFly var(--dur) ease-out forwards;
+    }
+    @keyframes particleFly {
+      0%   { transform: translate(0,0) scale(1);                              opacity: 1; }
+      100% { transform: translate(var(--tx), var(--ty)) scale(0) rotate(90deg); opacity: 0; }
+    }
+
+    /* --- End screen --- */
+    #end-screen { gap: 1.4rem; text-align: center; padding: 2rem; }
+    #end-screen h2 {
+      font-family: var(--font-display); font-size: 3.5rem; color: #f7ede2;
+      font-style: italic; max-width: 20ch; line-height: 1.15;
+      animation: textPulse 2.2s ease-in-out infinite;
+    }
+    @keyframes textPulse {
+      0%,100% { opacity: 1;   }
+      50%     { opacity: 0.7; }
+    }
+    #end-screen p {
+      font-size: 0.82rem; letter-spacing: 0.06em; color: #d4a5a5;
+      max-width: 44ch; line-height: 1.9;
+    }
+    #restart-btn {
+      margin-top: 0.5rem; padding: 0.75rem 2.2rem;
+      background: transparent; color: #f7ede2;
+      border: 1px solid rgba(255,255,255,0.3); border-radius: 100px;
+      font-family: var(--font-mono); font-size: 0.82rem; letter-spacing: 0.1em;
+      cursor: pointer; transition: background 0.2s, border-color 0.2s;
+    }
+    #restart-btn:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.6); }
+
+    /* --- Ripple --- */
+    .ripple {
+      position: absolute; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.55);
+      pointer-events: none; z-index: 99;
+      animation: rippleOut 0.5s ease forwards;
+    }
+    @keyframes rippleOut {
+      0%   { width: 0;    height: 0;    opacity: 0.9; margin: 0;     }
+      100% { width: 70px; height: 70px; opacity: 0;   margin: -35px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <div id="start-screen" class="screen active">
+      <div class="hero-blob"></div>
+      <span class="eyebrow">An AMR Simulation</span>
+      <h1>Tap to<br /><em>Heal</em></h1>
+      <p>Click the bacteria to destroy them. But every treatment changes them. Watch what happens next.</p>
+      <button id="start-btn">Start Healing</button>
+    </div>
+
+    <div id="game-screen" class="screen">
+      <div id="phase-label">Phase 1 — Susceptible</div>
+      <div id="click-counter">Clicks: 0</div>
+    </div>
+
+    <div id="end-screen" class="screen">
+      <h2>"It didn't stop working.<br/>It adapted."</h2>
+      <p>
+        Antimicrobial resistance (AMR) occurs when bacteria evolve to survive treatments.<br />
+        Every unnecessary use of antibiotics accelerates this process globally.
+      </p>
+      <button id="restart-btn">Try Again</button>
+    </div>
+  </div>
+
+  <script>
+  /* Scale 1280x720 canvas to fit window */
+  const gameWrap = document.getElementById('game-wrap');
+  function scaleWrap() {
+    const s = Math.min(window.innerWidth / 1280, window.innerHeight / 720, 1);
+    gameWrap.style.transform = `scale(${s})`;
+  }
+  scaleWrap();
+  window.addEventListener('resize', scaleWrap);
+
+  const state = {
+    phase: 1, clicks: 0, bacteria: [],
+    spawnInterval: null, gameActive: false, endTriggered: false,
+  };
+
+  /* Phase config — edit to tweak colours, speed, behaviour */
+  const PHASES = {
+    1: {
+      label: 'Phase 1 — Susceptible', bgColor: '#eef5f0', textColor: '#1c3326',
+      bacteriaColor: '#7ec8a0', particleColor: '#a8e6c4', glow: 'rgba(126,200,160,0.3)',
+      sizeRange: [30, 54], hitsToKill: 1, canMultiply: false, spawnRate: 1800, maxBacteria: 14,
+    },
+    2: {
+      label: 'Phase 2 — Adapting', bgColor: '#f5f0e0', textColor: '#3d2e0a',
+      bacteriaColor: '#e8c06a', particleColor: '#f5d898', glow: 'rgba(232,192,106,0.35)',
+      sizeRange: [34, 60], hitsToKill: 2, canMultiply: false, spawnRate: 1400, maxBacteria: 20,
+    },
+    3: {
+      label: 'Phase 3 — Resistant', bgColor: '#2e150a', textColor: '#f7ede2',
+      bacteriaColor: '#e07a50', particleColor: '#e07a50', glow: 'rgba(224,122,80,0.4)',
+      sizeRange: [38, 66], hitsToKill: 3, canMultiply: false, spawnRate: 1000, maxBacteria: 28,
+    },
+    4: {
+      label: 'Phase 4 — Invincible', bgColor: '#1a0d0d', textColor: '#f7ede2',
+      bacteriaColor: '#9b2226', particleColor: '#c94040', glow: 'rgba(155,34,38,0.5)',
+      sizeRange: [42, 74], hitsToKill: 99, canMultiply: true, spawnRate: 700, maxBacteria: 55,
+    },
+  };
+
+  /* Tap counts that advance the phase — increase these to slow pacing */
+  const PHASE_THRESHOLDS = { 2: 10, 3: 20, 4: 30 };
+
+  const END_BACTERIA_COUNT = 46;
+  const SHAKE_DURATION_MS  = 2400;
+
+  const startScreen  = document.getElementById('start-screen');
+  const gameScreen   = document.getElementById('game-screen');
+  const endScreen    = document.getElementById('end-screen');
+  const phaseLabel   = document.getElementById('phase-label');
+  const clickCounter = document.getElementById('click-counter');
+  document.getElementById('start-btn').addEventListener('click', startGame);
+  document.getElementById('restart-btn').addEventListener('click', startGame);
+
+  function showScreen(s) {
+    [startScreen, gameScreen, endScreen].forEach(x => x.classList.remove('active'));
+    s.classList.add('active');
+  }
+
+  function spawnBacterium(overridePhase) {
+    const cfg = PHASES[overridePhase || state.phase];
+    if (state.bacteria.length >= cfg.maxBacteria) return;
+    const size = rand(cfg.sizeRange[0], cfg.sizeRange[1]);
+    const x    = rand(10, 1280 - size - 10);
+    const y    = rand(50, 720  - size - 10);
+    const el   = document.createElement('div');
+    el.classList.add('bacterium');
+    el.style.cssText = `
+      width: ${size}px; height: ${size}px; left: ${x}px; top: ${y}px;
+      background: ${cfg.bacteriaColor};
+      box-shadow: 0 0 ${size * 0.5}px ${cfg.glow};
+      animation-duration: ${rand(3, 6)}s, 5s;
+    `;
+    const data = { el, hits: 0, hitsToKill: cfg.hitsToKill, phase: overridePhase || state.phase };
+    el.addEventListener('click',      e => { e.stopPropagation(); onBacteriumClick(data, e); });
+    el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); onBacteriumClick(data, e.touches[0]); }, { passive: false });
+    gameScreen.appendChild(el);
+    state.bacteria.push(data);
+    return data;
+  }
+
+  function onBacteriumClick(data, event) {
+    if (!state.gameActive) return;
+    spawnRipple(event.clientX, event.clientY);
+    state.clicks++;
+    clickCounter.textContent = `Clicks: ${state.clicks}`;
+    checkPhaseTransition();
+    const cfg = PHASES[data.phase];
+
+    /* Phase 4: multiplies on click */
+    if (cfg.canMultiply) {
+      data.el.classList.add('multiplying');
+      setTimeout(() => data.el.classList.remove('multiplying'), 280);
+      for (let i = 0; i < 2; i++) setTimeout(() => spawnOffspring(data.el), i * 110);
+      checkEndCondition();
+      return;
+    }
+
+    data.hits++;
+
+    /* All phases: if enough hits accumulated, burst kill */
+    if (data.hits >= data.hitsToKill) {
+      burstKill(data, cfg);
+      return;
+    }
+
+    /* Phase 3 intermediate hits (1 or 2 of 3): violent shake to signal resistance */
+    if (data.phase === 3) {
+      data.el.classList.remove('shaking');
+      void data.el.offsetWidth; // force animation restart
+      data.el.classList.add('shaking');
+      setTimeout(() => data.el.classList.remove('shaking'), 440);
+      // small particle spray to show damage is happening
+      spawnParticles(data.el, cfg, 4);
+      return;
+    }
+
+    /* Phase 1 & 2 intermediate hits: flash + small spray */
+    data.el.classList.remove('hit-flash');
+    void data.el.offsetWidth;
+    data.el.classList.add('hit-flash');
+    setTimeout(() => data.el.classList.remove('hit-flash'), 230);
+    spawnParticles(data.el, cfg, 5);
+  }
+
+  /* Dramatic kill: flash white, implode, spray particles */
+  function burstKill(data, cfg) {
+    data.el.classList.add('burst-kill');
+    data.el.style.pointerEvents = 'none';
+    spawnParticles(data.el, cfg, 16);
+    setTimeout(() => {
+      data.el.remove();
+      state.bacteria = state.bacteria.filter(b => b !== data);
+    }, 460);
+  }
+
+  /* Particle burst — blobs fly outward from bacterium centre */
+  function spawnParticles(sourceEl, cfg, count) {
+    const rect  = sourceEl.getBoundingClientRect();
+    const wrap  = gameWrap.getBoundingClientRect();
+    const scale = wrap.width / 1280;
+    const cx = (rect.left + rect.width  / 2 - wrap.left) / scale;
+    const cy = (rect.top  + rect.height / 2 - wrap.top)  / scale;
+    const r  = (rect.width / 2) / scale;
+
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i / count) + rand(-0.4, 0.4);
+      const dist  = rand(r * 1.2, r * 3.8);
+      const size  = rand(5, r * 0.6);
+      const dur   = rand(0.35, 0.72);
+      const tx    = Math.cos(angle) * dist;
+      const ty    = Math.sin(angle) * dist;
+
+      const p = document.createElement('div');
+      p.classList.add('particle');
+      p.style.cssText = `
+        width: ${size}px; height: ${size}px;
+        left: ${cx - size / 2}px; top: ${cy - size / 2}px;
+        background: ${cfg.particleColor};
+        box-shadow: 0 0 ${size * 1.5}px ${cfg.particleColor};
+        --tx: ${tx}px; --ty: ${ty}px; --dur: ${dur}s;
+        border-radius: ${rand(30,70)}% ${rand(30,70)}% ${rand(30,70)}% ${rand(30,70)}%;
+        animation-delay: ${rand(0, 0.04)}s;
+      `;
+      gameScreen.appendChild(p);
+      setTimeout(() => p.remove(), (dur + 0.12) * 1000);
+    }
+  }
+
+  function spawnOffspring(parentEl) {
+    const cfg = PHASES[4];
+    if (state.bacteria.length >= cfg.maxBacteria) { checkEndCondition(); return; }
+    const size  = rand(cfg.sizeRange[0], cfg.sizeRange[1]);
+    // Phase 4 offspring appear at fully random positions across the whole canvas
+    const x     = rand(10, 1280 - size - 10);
+    const y     = rand(50, 720  - size - 10);
+    const el    = document.createElement('div');
+    el.classList.add('bacterium');
+    el.style.cssText = `
+      width: ${size}px; height: ${size}px; left: ${x}px; top: ${y}px;
+      background: ${cfg.bacteriaColor};
+      box-shadow: 0 0 ${size * 0.5}px ${cfg.glow};
+      animation-duration: ${rand(2.5, 5)}s, 5s;
+      opacity: 0; transition: opacity 0.3s;
+    `;
+    const data = { el, hits: 0, hitsToKill: cfg.hitsToKill, phase: 4 };
+    el.addEventListener('click',      e => { e.stopPropagation(); onBacteriumClick(data, e); });
+    el.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); onBacteriumClick(data, e.touches[0]); }, { passive: false });
+    gameScreen.appendChild(el);
+    state.bacteria.push(data);
+    requestAnimationFrame(() => el.style.opacity = '1');
+    checkEndCondition();
+  }
+
+  function checkPhaseTransition() {
+    let n = state.phase;
+    if      (state.clicks >= PHASE_THRESHOLDS[4] && n < 4) n = 4;
+    else if (state.clicks >= PHASE_THRESHOLDS[3] && n < 3) n = 3;
+    else if (state.clicks >= PHASE_THRESHOLDS[2] && n < 2) n = 2;
+    if (n !== state.phase) enterPhase(n);
+  }
+
+  function enterPhase(n) {
+    state.phase = n;
+    const cfg = PHASES[n];
+    gameWrap.style.background = cfg.bgColor;
+    phaseLabel.style.color    = cfg.textColor;
+    clickCounter.style.color  = cfg.textColor;
+    phaseLabel.textContent    = cfg.label;
+    clearInterval(state.spawnInterval);
+    state.spawnInterval = setInterval(spawnBacterium, cfg.spawnRate);
+    state.bacteria.forEach(b => {
+      b.phase = n; b.hitsToKill = cfg.hitsToKill;
+      b.el.style.background = cfg.bacteriaColor;
+      b.el.style.boxShadow  = `0 0 ${parseInt(b.el.style.width) * 0.5}px ${cfg.glow}`;
+    });
+  }
+
+  function checkEndCondition() {
+    if (!state.endTriggered && state.bacteria.length >= END_BACTERIA_COUNT) triggerDramaticEnd();
+  }
+
+  /* End: bacteria fill screen, freeze, blackout, then text fades in */
+  function triggerDramaticEnd() {
+    state.endTriggered = true;
+    state.gameActive   = false;
+    clearInterval(state.spawnInterval);
+
+    // Freeze all bacteria in place — stop all animation
+    state.bacteria.forEach(b => {
+      b.el.style.animation = 'none';
+      b.el.style.cursor    = 'default';
+      b.el.style.pointerEvents = 'none';
+    });
+
+    // Brief pause so player sees the full frozen screen, then blackout
+    setTimeout(() => {
+      const blackout = document.createElement('div');
+      blackout.style.cssText = `
+        position: absolute; inset: 0; background: #000;
+        opacity: 0; z-index: 100; pointer-events: none;
+        transition: opacity 1.2s ease;
+      `;
+      gameWrap.appendChild(blackout);
+
+      // Fade to black
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        blackout.style.opacity = '1';
+      }));
+
+      // Once black: remove bacteria, show end screen (text fades in via .screen transition)
+      setTimeout(() => {
+        state.bacteria.forEach(b => b.el.remove());
+        state.bacteria = [];
+        blackout.remove();
+        showScreen(endScreen);
+      }, 1300);
+
+    }, 800); // 800ms of frozen bacteria before blackout starts
+  }
+
+  function spawnRipple(screenX, screenY) {
+    const wrap  = gameWrap.getBoundingClientRect();
+    const scale = wrap.width / 1280;
+    const x     = (screenX - wrap.left) / scale;
+    const y     = (screenY - wrap.top)  / scale;
+    const el    = document.createElement('div');
+    el.classList.add('ripple');
+    el.style.left = x + 'px';
+    el.style.top  = y + 'px';
+    gameScreen.appendChild(el);
+    setTimeout(() => el.remove(), 550);
+  }
+
+  function startGame() {
+    document.querySelectorAll('.bacterium, .particle').forEach(el => el.remove());
+    state.phase = 1; state.clicks = 0; state.gameActive = true;
+    state.endTriggered = false; state.bacteria = [];
+    clickCounter.textContent = 'Clicks: 0';
+    gameWrap.style.background = PHASES[1].bgColor;
+    phaseLabel.style.color    = PHASES[1].textColor;
+    clickCounter.style.color  = PHASES[1].textColor;
+    phaseLabel.textContent    = PHASES[1].label;
+    showScreen(gameScreen);
+    for (let i = 0; i < 6; i++) setTimeout(() => spawnBacterium(), i * 180);
+    clearInterval(state.spawnInterval);
+    state.spawnInterval = setInterval(spawnBacterium, PHASES[1].spawnRate);
+  }
+
+  function rand(min, max)       { return Math.random() * (max - min) + min; }
+  function clamp(val, min, max) { return Math.min(Math.max(val, min), max); }
+  </script>
+</body>
+</html>
